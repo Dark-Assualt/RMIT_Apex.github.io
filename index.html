@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RMIT Apex</title>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Styles -->
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- React + Babel -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Data (plain JS — edit this file to update any numbers) -->
+  <script src="js/data.js"></script>
+
+  <!-- ============================================================
+       SHARED COMPONENTS
+       ============================================================ -->
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    const ICN = {
+      search: (p={}) => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" {...p}><circle cx="7" cy="7" r="4.5"/><path d="m13 13-2.5-2.5"/></svg>,
+      arrow:  (p={}) => <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" {...p}><path d="M2 6h8m-3-3 3 3-3 3"/></svg>,
+      star:   (p={}) => <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" {...p}><path d="M6 1.5 7.4 4.6 10.5 5l-2.3 2.2.6 3.3L6 9 3.2 10.5l.6-3.3L1.5 5l3.1-.4z"/></svg>,
+      check:  (p={}) => <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" {...p}><path d="m2.5 6 2.5 2.5 5-5.5"/></svg>,
+      user:   (p={}) => <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" {...p}><circle cx="7" cy="5" r="2.5"/><path d="M2.5 12c.5-2.5 2.5-4 4.5-4s4 1.5 4.5 4"/></svg>,
+    };
+
+    function Counter({ to, duration = 900, decimals = 0, suffix = "", prefix = "" }) {
+      const [val, setVal] = useState(0);
+      useEffect(() => {
+        let raf;
+        const start = performance.now();
+        const tick = (now) => {
+          const t = Math.min(1, (now - start) / duration);
+          const eased = 1 - Math.pow(1 - t, 3);
+          setVal(to * eased);
+          if (t < 1) raf = requestAnimationFrame(tick);
+          else setVal(to);
+        };
+        raf = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(raf);
+      }, [to, duration]);
+      const out = decimals > 0 ? val.toFixed(decimals) : Math.round(val).toLocaleString();
+      return <span className="tnum">{prefix}{out}{suffix}</span>;
+    }
+
+    function ProgressRing({ value, size = 180, stroke = 8 }) {
+      const r = (size - stroke) / 2;
+      const C = 2 * Math.PI * r;
+      const [drawn, setDrawn] = useState(0);
+      useEffect(() => { const id = setTimeout(() => setDrawn(value), 60); return () => clearTimeout(id); }, [value]);
+      const offset = C - (drawn / 100) * C;
+      return (
+        <div style={{position: "relative", width: size, height: size, display: "grid", placeItems: "center"}}>
+          <svg width={size} height={size} style={{transform: "rotate(-90deg)", position: "relative", zIndex: 1}}>
+            <circle cx={size/2} cy={size/2} r={r} stroke="var(--line)" strokeWidth={stroke} fill="none"/>
+            <circle cx={size/2} cy={size/2} r={r}
+              stroke="var(--red)" strokeWidth={stroke} fill="none"
+              strokeDasharray={C} strokeDashoffset={offset}
+              strokeLinecap="round"
+              style={{transition: "stroke-dashoffset 1.1s cubic-bezier(.2,.8,.2,1)"}}
+            />
+          </svg>
+          <div style={{position: "absolute", inset: 0, display: "grid", placeItems: "center", textAlign: "center", zIndex: 2}}>
+            <div>
+              <div className="tnum" style={{fontSize: 40, fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1, color: "var(--text)"}}>
+                <Counter to={value} suffix="%"/>
+              </div>
+              <div style={{fontSize: 11, fontWeight: 500, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--text-2)", marginTop: 10}}>
+                Career Readiness
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function TopNav({ route, onRoute, student }) {
+      const tabs = [
+        { id: "pathway",   label: "Career Pathway" },
+        { id: "course",    label: "Course Intelligence" },
+        { id: "alumni",    label: "Alumni Visa Match" },
+        { id: "progress",  label: "Program Progress" },
+        // { id: "scorecard", label: "Outcome Scorecard" },
+        { id: "registry",  label: "Employer Registry" },
+      ];
+      return (
+        <header className="cnav">
+          <div className="cnav-inner">
+            <div className="cnav-brand">
+              <img src="RMIT-Logo-removebg-preview.png" alt="RMIT" className="cnav-logo" style={{background: "none", padding: 0}}/>
+              <div className="cnav-brand-text">
+                <span className="cnav-brand-name">Apex</span>
+                <div className="cnav-brand-rule"/>
+              </div>
+            </div>
+            <nav className="cnav-tabs">
+              {tabs.map(t => (
+                <button key={t.id}
+                  className={"cnav-tab" + (route === t.id ? " active" : "")}
+                  onClick={() => onRoute(t.id)}>{t.label}</button>
+              ))}
+            </nav>
+            <div className="cnav-user">
+              <div style={{textAlign: "right", lineHeight: 1.2}}>
+                <div style={{fontSize: 13, fontWeight: 500}}>{student.name}</div>
+                <div style={{fontSize: 11, color: "var(--red)", fontWeight: 600}}>Visa {student.visa.replace("Subclass ", "")}</div>
+              </div>
+              <div className="cnav-avatar">{student.initials}</div>
+            </div>
+          </div>
+        </header>
+      );
+    }
+
+    Object.assign(window, { ICN, Counter, ProgressRing, TopNav });
+  </script>
+
+  <!-- ============================================================
+       SCREEN 1: CAREER PATHWAY
+       ============================================================ -->
+  <script type="text/babel">
+    const PATHWAY_CAREERS = [
+      {
+        id: "supply-chain", label: "Supply Chain Manager",
+        electives: [
+          { code: "OMGT2199", name: "Sustainable Supply Chain Mgmt", desc: "Sustainability frameworks, ethical sourcing, ESG-aligned operations." },
+          { code: "ISYS3414", name: "Business Analytics",            desc: "SQL, Python, dashboards. Build the data layer behind decisions." },
+          { code: "BUSM4555", name: "Mgmt of Technology & Innovation", desc: "Tech-driven transformation in operations and supply networks." },
+          { code: "BUSM4598", name: "Postgraduate Business Internship", desc: "12 credit-point industry placement, 240 hours minimum." },
+        ],
+        recommendedMajor: "Sustainable Enterprise Minor", employerMatches: 7, visaRate: 38,
+        insight: "Students who completed the Sustainable Enterprise minor with a Postgraduate Internship secured supply chain roles 2.1 months faster than those who did not.",
+      },
+      {
+        id: "consultant", label: "Management Consultant",
+        electives: [
+          { code: "ISYS3415", name: "Digital Innovation",           desc: "Frameworks for digital business and platform strategy." },
+          { code: "BUSM1100", name: "Strategy (advanced)",          desc: "Corporate, business and competitive strategy at scale." },
+          { code: "BUSM2606", name: "Business Consulting Capstone", desc: "Live client engagement managed end-to-end across 12 weeks." },
+          { code: "MKTG2086", name: "Digital Transformation & CX",  desc: "Customer experience, journey mapping, transformation playbooks." },
+        ],
+        recommendedMajor: "Strategic Management Major", employerMatches: 11, visaRate: 42,
+        insight: "Students who completed the Business Consulting Capstone received final-round interviews at Big Four firms at 2.4× the rate of those who did not.",
+      },
+      {
+        id: "digital-lead", label: "Digital Transformation Lead",
+        electives: [
+          { code: "ISYS3415", name: "Digital Innovation",                    desc: "Frameworks for digital business and platform strategy." },
+          { code: "ISYS3416", name: "Technology Futures",                    desc: "Emerging tech: AI, blockchain, quantum. Strategic implications." },
+          { code: "ISYS3417", name: "Digital Risk Management",               desc: "Cyber, regulatory and operational risk in digital programs." },
+          { code: "ISYS3418", name: "Product Innovation & Digital Strategy", desc: "Product-led growth, digital go-to-market, lifecycle metrics." },
+        ],
+        recommendedMajor: "Digital Business Major", employerMatches: 9, visaRate: 44,
+        insight: "Graduates with the Digital Business major and an internship at a tech employer reached senior IC roles 9 months earlier than the cohort average.",
+      },
+      {
+        id: "fintech", label: "Fintech Analyst",
+        electives: [
+          { code: "BAFI1100", name: "Corporate Finance",          desc: "Capital structure, valuation, financial decision modelling." },
+          { code: "ISYS3416", name: "Technology Futures",         desc: "Emerging tech: AI, blockchain, quantum. Strategic implications." },
+          { code: "ISYS3414", name: "Business Analytics",         desc: "SQL, Python, dashboards. Build the data layer behind decisions." },
+          { code: "BAFI2010", name: "Risk & Investment Analysis", desc: "Portfolio theory, quantitative risk, derivative instruments." },
+        ],
+        recommendedMajor: "Financial Analytics Major", employerMatches: 6, visaRate: 36,
+        insight: "Fintech-track graduates with Business Analytics and Risk & Investment Analysis converted to permanent roles at 1.8× the average rate.",
+      },
+      {
+        id: "hr", label: "HR Business Partner",
+        electives: [
+          { code: "BUSM4554", name: "Leadership & Change (advanced)", desc: "Change frameworks, organisational design, executive coaching." },
+          { code: "BUSM4555", name: "Organisational Behaviour",       desc: "People, culture, motivation, behavioural science applied." },
+          { code: "BUSM4561", name: "Talent & Workforce Strategy",    desc: "Workforce planning, talent acquisition, succession architecture." },
+          { code: "BUSM4598", name: "Postgraduate Business Internship", desc: "12 credit-point industry placement, 240 hours minimum." },
+        ],
+        recommendedMajor: "People & Culture Minor", employerMatches: 5, visaRate: 32,
+        insight: "HR-track students placing with employers signed at Gold Commitment secured ongoing roles within 4.5 months on average.",
+      },
+      {
+        id: "sustainability", label: "Sustainability Director",
+        electives: [
+          { code: "OMGT2199", name: "Sustainable Supply Chain Mgmt", desc: "Sustainability frameworks, ethical sourcing, ESG-aligned operations." },
+          { code: "BUSM4595", name: "ESG & Climate Strategy",        desc: "Climate disclosure, TCFD/IFRS S2, transition planning." },
+          { code: "ISYS3414", name: "Business Analytics",            desc: "SQL, Python, dashboards. Build the data layer behind decisions." },
+          { code: "BUSM4561", name: "Stakeholder & Policy Strategy", desc: "Multi-stakeholder engagement, regulatory and policy navigation." },
+        ],
+        recommendedMajor: "Sustainable Enterprise Major", employerMatches: 4, visaRate: 35,
+        insight: "Sustainability-track graduates entering ASX200 companies grew into director-level roles within 5 years at 3× the rate of generalist tracks.",
+      },
+    ];
+
+    const COMPULSORY_UNITS = [
+      { code: "DESN1100", name: "Design Thinking for Business" },
+      { code: "BUSM4554", name: "Leadership and Management" },
+      { code: "MKTG1001", name: "Marketing for Managers" },
+      { code: "BAFI1100", name: "Financial Analytics for Mgrl Decisions" },
+      { code: "BUSM1100", name: "Strategy" },
+    ];
+
+    function ScreenPathway({ onRoute }) {
+      const [selectedId, setSelectedId] = useState("supply-chain");
+      const [hovered, setHovered] = useState(null);
+      const selected = PATHWAY_CAREERS.find(c => c.id === selectedId);
+
+      const W = 1020, H = 600;
+      const careerCX = 130, careerR = 38;
+      const unitX = 350, unitW = 280, unitH = 44;
+      const outcomeX = 870, outcomeR = 58;
+
+      const careers = PATHWAY_CAREERS.map((c, i) => ({ ...c, cx: careerCX, cy: 92 + i * 88 }));
+      const selCareer = careers.find(c => c.id === selectedId);
+      const compulsory = COMPULSORY_UNITS.map((u, i) => ({ ...u, x: unitX, y: 62 + i * (unitH + 8) }));
+      const elecStartY = 62 + 5 * (unitH + 8) + 28;
+      const electives = selected.electives.map((u, i) => ({ ...u, x: unitX, y: elecStartY + i * (unitH + 8) }));
+      const outcomes = [
+        { id: "major",    label: selected.recommendedMajor,     sub: "Recommended major",   cy: 182, kind: "filled-black" },
+        { id: "employer", label: `${selected.employerMatches}`, sub: "Matched employers",   cy: 312, kind: "filled-red" },
+        { id: "visa",     label: `${selected.visaRate}%`,       sub: "Visa 500 conversion", cy: 462, kind: "outline" },
+      ].map(o => ({ ...o, cx: outcomeX }));
+
+      return (
+        <div className="page fade-in" style={{maxWidth: 1320}}>
+          <div className="page-head">
+            <h1 className="page-title" style={{fontSize: 26}}>Find your path through the MBA.</h1>
+            <div className="page-sub">Select the career you want. Compass maps the exact units, majors, and internship route to get you there.</div>
+          </div>
+
+          <div style={{background: "var(--card)", border: "1px solid var(--line)", borderRadius: 6, padding: 40, marginBottom: 36, overflowX: "auto"}}>
+            <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{display: "block"}}>
+              {[...compulsory, ...electives].map((u, i) => {
+                const pathId = `line-c-${i}`;
+                const x1 = selCareer.cx + careerR, y1 = selCareer.cy;
+                const x2 = u.x, y2 = u.y + unitH / 2;
+                const mx = (x1 + x2) / 2;
+                const d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
+                return (
+                  <g key={pathId}>
+                    <path id={pathId} d={d} stroke="#0A0A0A" strokeWidth="1" fill="none" opacity="0.18"/>
+                    <circle r="3" fill="var(--red)">
+                      <animateMotion dur={`${2.4 + (i % 4) * 0.4}s`} repeatCount="indefinite" begin={`${i * 0.15}s`}>
+                        <mpath href={`#${pathId}`}/>
+                      </animateMotion>
+                    </circle>
+                  </g>
+                );
+              })}
+              {electives.map((e, ei) => outcomes.map((o, oi) => {
+                const pathId = `line-o-${ei}-${oi}`;
+                const x1 = e.x + unitW, y1 = e.y + unitH / 2;
+                const x2 = o.cx - outcomeR, y2 = o.cy;
+                const mx = (x1 + x2) / 2;
+                const d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
+                return (
+                  <g key={pathId}>
+                    <path id={pathId} d={d} stroke="#0A0A0A" strokeWidth="1" fill="none" opacity="0.18"/>
+                    <circle r="3" fill="var(--red)">
+                      <animateMotion dur={`${2.6 + ((ei + oi) % 3) * 0.4}s`} repeatCount="indefinite" begin={`${(ei * 0.2 + oi * 0.1) + 0.4}s`}>
+                        <mpath href={`#${pathId}`}/>
+                      </animateMotion>
+                    </circle>
+                  </g>
+                );
+              }))}
+              {careers.map(c => {
+                const isSel = c.id === selectedId;
+                return (
+                  <g key={c.id} style={{cursor: "pointer"}} onClick={() => setSelectedId(c.id)}>
+                    {isSel && <circle cx={c.cx} cy={c.cy} r={careerR + 8} fill="none" stroke="var(--red)" strokeWidth="1.5" opacity="0.5" style={{transformOrigin: `${c.cx}px ${c.cy}px`, animation: "pulse-ring 2s ease-in-out infinite"}}/>}
+                    <circle cx={c.cx} cy={c.cy} r={careerR} fill={isSel ? "#0A0A0A" : "#FFFFFF"} stroke="#0A0A0A" strokeWidth="1"/>
+                    <text x={c.cx} y={c.cy} textAnchor="middle" dominantBaseline="middle" fill={isSel ? "#FFFFFF" : "#0A0A0A"} fontSize="9.5" fontWeight={isSel ? 600 : 500} style={{userSelect: "none", pointerEvents: "none"}}>
+                      {c.label.split(" ").map((w, i, arr) => <tspan key={i} x={c.cx} dy={i === 0 ? -((arr.length - 1) * 5) : 11}>{w}</tspan>)}
+                    </text>
+                  </g>
+                );
+              })}
+              <text x={careerCX} y={24} textAnchor="middle" fontSize="10" fill="#666666" letterSpacing="0.12em" fontWeight="600">CAREER GOALS</text>
+              <text x={unitX + unitW/2} y={24} textAnchor="middle" fontSize="10" fill="#666666" letterSpacing="0.12em" fontWeight="600">MBA UNITS</text>
+              <text x={outcomeX} y={24} textAnchor="middle" fontSize="10" fill="#666666" letterSpacing="0.12em" fontWeight="600">OUTCOMES</text>
+              <text x={unitX} y={elecStartY - 6} fontSize="9.5" fill="#999999" letterSpacing="0.08em" fontWeight="500">RECOMMENDED ELECTIVES</text>
+              {compulsory.map(u => (
+                <g key={u.code}>
+                  <rect x={u.x} y={u.y} width={unitW} height={unitH} fill="#0A0A0A" rx="3"/>
+                  <text x={u.x + 14} y={u.y + 19} fill="#FFFFFF" fontSize="11.5" fontWeight="600">{u.name}</text>
+                  <text x={u.x + 14} y={u.y + 34} fill="#999999" fontSize="9.5" fontFamily="var(--font-mono)">{u.code}</text>
+                </g>
+              ))}
+              {electives.map((u, i) => (
+                <g key={`${selectedId}-${u.code}-${i}`} style={{cursor: "pointer"}} onMouseEnter={() => setHovered(u.code)} onMouseLeave={() => setHovered(null)}>
+                  <rect x={u.x} y={u.y} width={unitW} height={unitH} fill={hovered === u.code ? "var(--red)" : "#FFFFFF"} stroke="#0A0A0A" strokeWidth="1" rx="3"/>
+                  <text x={u.x + 14} y={u.y + 19} fill={hovered === u.code ? "#FFFFFF" : "#0A0A0A"} fontSize="11.5" fontWeight="600" style={{pointerEvents: "none"}}>{u.name}</text>
+                  <text x={u.x + 14} y={u.y + 34} fill={hovered === u.code ? "#FFFFFF" : "#666666"} fontSize="9.5" fontFamily="var(--font-mono)" style={{pointerEvents: "none"}}>{u.code}</text>
+                </g>
+              ))}
+              {outcomes.map(o => (
+                <g key={o.id}>
+                  <circle cx={o.cx} cy={o.cy} r={outcomeR} fill={o.kind === "filled-black" ? "#0A0A0A" : o.kind === "filled-red" ? "var(--red)" : "#FFFFFF"} stroke={o.kind === "outline" ? "#0A0A0A" : "none"} strokeWidth="1"/>
+                  <text x={o.cx} y={o.cy - 4} textAnchor="middle" dominantBaseline="middle" fill={o.kind === "outline" ? "#0A0A0A" : "#FFFFFF"} fontSize={o.id === "employer" || o.id === "visa" ? 26 : 11} fontWeight={700} style={{userSelect: "none"}}>
+                    {o.id === "major" ? o.label.split(" ").map((w, i, arr) => <tspan key={i} x={o.cx} dy={i === 0 ? -((arr.length - 1) * 5) : 11}>{w}</tspan>) : o.label}
+                  </text>
+                  <text x={o.cx} y={o.cy + (o.id === "employer" || o.id === "visa" ? 16 : 30)} textAnchor="middle" fill={o.kind === "outline" ? "#666666" : o.kind === "filled-red" ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.7)"} fontSize="7" letterSpacing="0.06em" fontWeight="500" style={{userSelect: "none"}}>{o.sub.toUpperCase()}</text>
+                </g>
+              ))}
+              {hovered && (() => {
+                const u = electives.find(e => e.code === hovered);
+                if (!u) return null;
+                const tx = u.x + unitW + 16, ty = u.y + unitH / 2;
+                return (
+                  <g style={{pointerEvents: "none"}}>
+                    <rect x={tx} y={ty - 38} width="240" height="76" fill="#0A0A0A" rx="4"/>
+                    <text x={tx + 14} y={ty - 18} fill="#FFFFFF" fontSize="11.5" fontWeight="600">{u.name}</text>
+                    <text x={tx + 14} y={ty - 4} fill="#999999" fontSize="9.5" fontFamily="var(--font-mono)">{u.code} · 12 credit points</text>
+                    <foreignObject x={tx + 14} y={ty + 4} width="216" height="28">
+                      <div style={{fontSize: 10.5, color: "#CCCCCC", lineHeight: 1.3}}>{u.desc}</div>
+                    </foreignObject>
+                  </g>
+                );
+              })()}
+            </svg>
+          </div>
+
+          <div className="card card-left-rule" style={{padding: "22px 0 22px 24px", marginBottom: 24}}>
+            <div style={{fontSize: 15, color: "var(--text)", lineHeight: 1.5, maxWidth: "70ch"}}>{selected.insight}</div>
+          </div>
+          <div style={{display: "flex", gap: 10}}>
+            <button className="btn btn-outline-dark" onClick={() => onRoute("progress")}>See full unit list</button>
+            <button className="btn btn-outline-dark" onClick={() => onRoute("registry")}>Match me with employers</button>
+            <button className="btn btn-outline-dark" onClick={() => onRoute("alumni")}>Find a visa mentor</button>
+          </div>
+        </div>
+      );
+    }
+    window.ScreenPathway = ScreenPathway;
+  </script>
+
+  <!-- ============================================================
+       SCREEN 2: PROGRAM PROGRESS
+       ============================================================ -->
+  <script type="text/babel">
+    const D1 = window.COMPASS;
+
+    function ScreenProgress() {
+      const skillNames = ["Supply Chain Analytics", "Strategic Thinking", "Financial Modelling", "Digital Transformation"];
+      const skills = skillNames.map(n => D1.skills.find(s => s.name === n));
+      return (
+        <div className="page fade-in">
+          <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 64}}>
+            <div>
+              <h1 style={{fontSize: 28, fontWeight: 600, margin: 0, letterSpacing: "-0.02em"}}>{D1.student.name}</h1>
+              <div style={{fontSize: 13, color: "var(--text-2)", marginTop: 8}}>MBA Year 2 · Supply Chain · Visa 500 · Graduating June 2026</div>
+            </div>
+            <ProgressRing value={D1.student.readiness} size={180}/>
+          </div>
+          <div style={{display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginBottom: 64}}>
+            <StatCard label="Units Completed"  value={D1.student.unitsCompleted} suffix={`of ${D1.student.unitsTotal}`}/>
+            <StatCard label="Mentor Sessions"  value={D1.student.mentorSessions}  suffix={`of ${D1.student.mentorTotal}`}/>
+            <StatCard label="Employer Matches" value={D1.student.employerMatches} suffix=""/>
+          </div>
+          <section style={{marginBottom: 64}}>
+            <h2 style={{fontSize: 16, fontWeight: 600, margin: "0 0 24px"}}>Skill Gap</h2>
+            <div className="card" style={{padding: 36}}>
+              <div style={{display: "flex", flexDirection: "column", gap: 32}}>
+                {skills.map(s => <SkillRow key={s.name} {...s}/>)}
+              </div>
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    function StatCard({ label, value, suffix }) {
+      return (
+        <div className="card card-top-rule">
+          <div className="stat-label">{label}</div>
+          <div className="stat-value">
+            <Counter to={value}/>
+            {suffix && <span style={{color: "var(--text-2)", fontSize: 16, marginLeft: 8, fontWeight: 500}}>{suffix}</span>}
+          </div>
+        </div>
+      );
+    }
+
+    function SkillRow({ name, current, required }) {
+      const [draw, setDraw] = useState(false);
+      useEffect(() => { const t = setTimeout(() => setDraw(true), 80); return () => clearTimeout(t); }, []);
+      const gap = required - current;
+      return (
+        <div>
+          <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12}}>
+            <span style={{fontSize: 14, fontWeight: 500}}>{name}</span>
+            <span style={{fontSize: 12, color: "var(--amber)", fontWeight: 600}}>Gap: {gap}%</span>
+          </div>
+          <div style={{display: "flex", flexDirection: "column", gap: 6}}>
+            <div style={{position: "relative", height: 6}}>
+              <div style={{height: "100%", width: draw ? `${current}%` : "0%", background: "var(--red)", borderRadius: 999, transition: "width 1s cubic-bezier(.2,.8,.2,1)"}}/>
+            </div>
+            <div style={{height: 6, width: draw ? `${required}%` : "0%", border: "1px solid var(--line-2)", borderRadius: 999, transition: "width 1s cubic-bezier(.2,.8,.2,1)"}}/>
+          </div>
+          <div style={{display: "flex", justifyContent: "space-between", marginTop: 8, fontSize: 11, color: "var(--text-3)"}}>
+            <span>Current {current}%</span>
+            <span>Employer requirement {required}%</span>
+          </div>
+        </div>
+      );
+    }
+
+    window.ScreenProgress = ScreenProgress;
+  </script>
+
+  <!-- ============================================================
+       SCREEN 3: COURSE INTELLIGENCE
+       ============================================================ -->
+  <script type="text/babel">
+    const D2 = window.COMPASS;
+
+    function ScreenCourse() {
+      const units = D2.courseUnits.slice(0, 3);
+      const dims = D2.teacherRating.dimensions;
+      return (
+        <div className="page fade-in">
+          <div style={{display: "grid", gridTemplateColumns: "1fr 1px 1fr", gap: 56}}>
+            <div>
+              <h2 style={{fontSize: 16, fontWeight: 600, margin: "0 0 28px"}}>Unit ratings from students</h2>
+              <div style={{display: "flex", flexDirection: "column", gap: 16}}>
+                {units.map(u => <UnitCard key={u.code} u={u}/>)}
+              </div>
+            </div>
+            <div style={{background: "var(--red)", opacity: 0.5}}/>
+            <div>
+              <h2 style={{fontSize: 16, fontWeight: 600, margin: "0 0 28px"}}>Your performance this semester</h2>
+              <div style={{display: "flex", flexDirection: "column", gap: 4, marginBottom: 6}}>
+                <text style={{fontSize: 15, fontWeight: 600}}>Product Innovation and Digital Business Strategy (2610)</text>
+                <text style={{fontSize: 13, fontWeight: 400}}>BUSM2685</text>
+              </div>
+              <div className="card" style={{padding: 32, marginBottom: 16}}>
+                <div style={{display: "flex", flexDirection: "column", gap: 24}}>
+                  {dims.map(d => <TeacherBar key={d.name} {...d}/>)}
+                </div>
+              </div>
+              <div className="card card-left-rule" style={{padding: "22px 0 22px 24px"}}>
+                <div style={{fontSize: 11, fontWeight: 500, letterSpacing: ".12em", color: "var(--red)", textTransform: "uppercase", marginBottom: 10}}>Teacher note · Private</div>
+                <div style={{fontSize: 14, color: "var(--text-2)", fontStyle: "italic", lineHeight: 1.55}}>"{D2.teacherRating.note}"</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function UnitCard({ u }) {
+      const npsColor = u.nps > 70 ? "var(--green)" : u.nps >= 40 ? "var(--amber)" : "var(--red)";
+      return (
+        <div className="card" style={{padding: 24, position: "relative"}}>
+          <div style={{display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, marginBottom: 14}}>
+            <div>
+              <div style={{fontSize: 15, fontWeight: 600, marginBottom: 4}}>{u.name}</div>
+              <div style={{fontSize: 11, color: "var(--text-3)", fontFamily: "var(--font-mono)"}}>{u.code}</div>
+            </div>
+            <div style={{textAlign: "right"}}>
+              <div style={{fontSize: 32, fontWeight: 700, color: npsColor, lineHeight: 1, letterSpacing: "-0.02em"}}><Counter to={u.nps}/></div>
+              <div style={{fontSize: 10, color: "var(--text-3)", letterSpacing: ".1em", textTransform: "uppercase", marginTop: 4}}>NPS</div>
+            </div>
+          </div>
+          <div style={{fontSize: 13, color: "var(--text-2)", fontStyle: "italic", lineHeight: 1.5, paddingTop: 14, borderTop: "1px solid var(--line)"}}>"{u.reviews[0]}"</div>
+          <div style={{position: "absolute", bottom: 16, right: 18}}>
+            <span className="tag">Demand {Math.min(10, Math.round(u.demandEmployers / 2.5))}/10</span>
+          </div>
+        </div>
+      );
+    }
+
+    function TeacherBar({ name, value }) {
+      const [draw, setDraw] = useState(false);
+      useEffect(() => { const t = setTimeout(() => setDraw(true), 80); return () => clearTimeout(t); }, []);
+      return (
+        <div>
+          <div style={{display: "flex", justifyContent: "space-between", marginBottom: 10}}>
+            <span style={{fontSize: 13, color: "var(--text-2)"}}>{name}</span>
+            <span className="tnum" style={{fontSize: 13, fontWeight: 600}}>{value}<span style={{color: "var(--text-3)", fontWeight: 400, marginLeft: 2}}>/5</span></span>
+          </div>
+          <div style={{height: 4, background: "var(--line)", borderRadius: 999, overflow: "hidden"}}>
+            <div style={{height: "100%", width: draw ? `${(value / 5) * 100}%` : "0%", background: "var(--red)", transition: "width 1s cubic-bezier(.2,.8,.2,1)"}}/>
+          </div>
+        </div>
+      );
+    }
+
+    window.ScreenCourse = ScreenCourse;
+  </script>
+
+  <!-- ============================================================
+       SCREEN 4: ALUMNI VISA MATCH
+       ============================================================ -->
+  <script type="text/babel">
+    const D3 = window.COMPASS;
+
+    function ScreenAlumni() {
+      const alumni = D3.alumni.slice(0, 2);
+      return (
+        <div className="page fade-in">
+          <div className="page-head">
+            <h1 className="page-title">Your visa pathway. Matched by industry and transition history.</h1>
+            <div className="page-sub">Not matched by country of origin.</div>
+          </div>
+          <div style={{display: "flex", gap: 10, marginBottom: 40}}>
+            <span className="filter-pill">Visa 500</span>
+            <span className="filter-pill">Supply Chain</span>
+            <span className="filter-pill">Entry Level</span>
+          </div>
+          <div style={{display: "flex", flexDirection: "column", gap: 20, marginBottom: 56}}>
+            {alumni.map(a => <AlumniCard key={a.name} a={a}/>)}
+          </div>
+          <div className="card card-left-rule" style={{padding: "22px 0 22px 24px"}}>
+            <div style={{fontSize: 15, fontWeight: 500, color: "var(--text)", lineHeight: 1.5}}>
+              Students who connected with <strong style={{color: "var(--red)"}}>3 or more mentors</strong> secured roles <strong style={{color: "var(--green)"}}>2.1 months faster</strong> on average.
+            </div>
+          </div>
+          <div className="card" style={{padding: 32, marginTop: 24}}>
+            <div style={{fontSize: 11, fontWeight: 500, letterSpacing: ".12em", color: "var(--red)", textTransform: "uppercase", marginBottom: 14}}>Visa Pathway Intelligence</div>
+            <div style={{fontSize: 18, fontWeight: 500, lineHeight: 1.45, color: "var(--text)", maxWidth: "60ch", marginBottom: 36}}>
+              MBA graduates on Visa 500 in supply chain secured employer sponsorship in an average of <strong style={{color: "var(--red)"}}>4.2 months</strong> post-graduation.
+            </div>
+            <VisaTimeline/>
+          </div>
+        </div>
+      );
+    }
+
+    function VisaTimeline() {
+      const nodes = [
+        { label: "Visa 500",               time: "Today" },
+        { label: "482 Employer Sponsored", time: "+ 4.2 months" },
+        { label: "Permanent Residency",    time: "+ 2–4 years" },
+      ];
+      return (
+        <div style={{display: "flex", alignItems: "center", gap: 18, maxWidth: 760}}>
+          {nodes.map((n, i) => (
+            <React.Fragment key={i}>
+              <div style={{textAlign: "center", flex: "0 0 auto"}}>
+                <div style={{width: 14, height: 14, borderRadius: "50%", background: "var(--red)", margin: "0 auto"}}/>
+                <div style={{fontSize: 12, fontWeight: 600, marginTop: 12, color: "var(--text)"}}>{n.label}</div>
+                <div style={{fontSize: 11, color: "var(--text-2)", marginTop: 4}}>{n.time}</div>
+              </div>
+              {i < nodes.length - 1 && (
+                <div style={{flex: 1, height: 1, marginBottom: 32, position: "relative"}}>
+                  <div style={{position: "absolute", inset: 0, backgroundImage: "linear-gradient(90deg, var(--red) 50%, transparent 0)", backgroundSize: "8px 1px", backgroundRepeat: "repeat-x", opacity: 0.7}}/>
+                </div>
+              )}
+            </React.Fragment>
+          ))}
+        </div>
+      );
+    }
+
+    function AlumniCard({ a }) {
+      const initials = a.name.split(" ").map(w => w[0]).join("");
+      return (
+        <div className="card" style={{padding: 32}}>
+          <div style={{display: "grid", gridTemplateColumns: "auto 1fr", gap: 32, alignItems: "center"}}>
+            <div style={{display: "flex", flexDirection: "column", alignItems: "center", gap: 16, minWidth: 160}}>
+              <div style={{width: 64, height: 64, borderRadius: "50%", background: "var(--red)", display: "grid", placeItems: "center", fontSize: 20, fontWeight: 700, color: "var(--text)"}}>{initials}</div>
+              <div style={{textAlign: "center"}}>
+                <div style={{fontSize: 16, fontWeight: 600}}>{a.name}</div>
+                <div style={{fontSize: 13, color: "var(--text-2)", marginTop: 4}}>{a.role}</div>
+                <div style={{fontSize: 13, color: "var(--text-2)"}}>{a.company}</div>
+              </div>
+            </div>
+            <div>
+              <AlumniTimeline timeline={a.visaTimeline}/>
+              <div style={{display: "flex", gap: 8, flexWrap: "wrap", marginTop: 28, marginBottom: 20}}>
+                {a.playbook.slice(0, 3).map((p, i) => <span key={i} className="filter-pill" style={{fontSize: 11.5}}>{p}</span>)}
+              </div>
+              <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 20, borderTop: "1px solid var(--line)"}}>
+                <div>
+                  <div style={{fontSize: 11, color: "var(--text-3)", letterSpacing: ".08em", textTransform: "uppercase", marginBottom: 4}}>First role</div>
+                  <div style={{fontSize: 17, fontWeight: 700, color: "var(--text)"}}>{a.salary}</div>
+                </div>
+                <div style={{display: "flex", gap: 10}}>
+                  <button className="btn btn-ghost">View playbook</button>
+                  <button className="btn btn-primary">Book session</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function AlumniTimeline({ timeline }) {
+      const trimmed = [
+        timeline.find(n => n.label.includes("Student") || n.label.includes("500")) || timeline[0],
+        timeline.find(n => n.label.includes("482") || n.label.includes("Sponsored")) || timeline[1],
+        timeline.find(n => n.label.includes("PR")) || timeline[timeline.length - 1],
+      ];
+      return (
+        <div style={{display: "flex", alignItems: "center", gap: 14}}>
+          {trimmed.map((n, i) => (
+            <React.Fragment key={i}>
+              <div style={{textAlign: "center", flex: "0 0 auto", minWidth: 120}}>
+                <div style={{width: 12, height: 12, borderRadius: "50%", background: "var(--red)", margin: "0 auto"}}/>
+                <div style={{fontSize: 12, fontWeight: 600, marginTop: 10, color: "var(--text)", lineHeight: 1.3}}>
+                  {n.label.replace(" (Toll Group)", "").replace(" (Linfox)", "").replace(" (Coles)", "")}
+                </div>
+                <div style={{fontSize: 10.5, color: "var(--text-2)", marginTop: 4, fontFamily: "var(--font-mono)"}}>{n.year}</div>
+              </div>
+              {i < trimmed.length - 1 && (
+                <div style={{flex: 1, position: "relative", display: "flex", flexDirection: "column", alignItems: "center", marginBottom: 28}}>
+                  <div style={{width: "100%", height: 1, backgroundImage: "linear-gradient(90deg, var(--red) 50%, transparent 0)", backgroundSize: "8px 1px", backgroundRepeat: "repeat-x", opacity: 0.7}}/>
+                  <div style={{fontSize: 10, color: "var(--text-3)", marginTop: 4, fontFamily: "var(--font-mono)"}}>
+                    {trimmed[i+1].duration && trimmed[i+1].duration !== "—" ? trimmed[i+1].duration : ""}
+                  </div>
+                </div>
+              )}
+            </React.Fragment>
+          ))}
+        </div>
+      );
+    }
+
+    window.ScreenAlumni = ScreenAlumni;
+  </script>
+
+  <!-- ============================================================
+       SCREEN 5: OUTCOME SCORECARD
+       ============================================================ -->
+  <script type="text/babel">
+    const D4 = window.COMPASS;
+
+    function ScreenScorecard() {
+      return (
+        <div className="page fade-in">
+          <div style={{display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: 64, alignItems: "center", padding: "32px 0 80px"}}>
+            <div style={{textAlign: "center"}}>
+              <div style={{fontSize: 88, fontWeight: 700, color: "var(--red)", lineHeight: 1, letterSpacing: "-0.04em"}}><Counter to={D4.scorecard.intl500} suffix="%"/></div>
+              <div style={{fontSize: 14, color: "var(--text-2)", marginTop: 24, maxWidth: 320, margin: "24px auto 0", lineHeight: 1.5}}>International student visa holders employed within 6 months</div>
+            </div>
+            <div style={{textAlign: "center", padding: "0 16px"}}>
+              <div style={{fontSize: 20, fontWeight: 700, color: "var(--amber)", letterSpacing: "-0.01em"}}>−<Counter to={20.8} decimals={1} suffix="pp gap"/></div>
+            </div>
+            <div style={{textAlign: "center"}}>
+              <div style={{fontSize: 88, fontWeight: 700, color: "var(--text)", lineHeight: 1, letterSpacing: "-0.04em"}}><Counter to={D4.scorecard.domestic} suffix="%"/></div>
+              <div style={{fontSize: 14, color: "var(--text-2)", marginTop: 24, maxWidth: 320, margin: "24px auto 0", lineHeight: 1.5}}>Domestic graduates employed within 6 months</div>
+            </div>
+          </div>
+          <hr className="divider-red" style={{margin: "0 0 80px"}}/>
+          <div style={{display: "flex", flexDirection: "column", alignItems: "center", marginBottom: 80}}>
+            <PayDonut/>
+            <div style={{fontSize: 13, color: "var(--text-2)", marginTop: 32, textAlign: "center", maxWidth: 440}}>Students on unpaid placements still pay full tuition fees.</div>
+          </div>
+          <div className="card card-left-rule" style={{padding: "28px 0 28px 28px"}}>
+            <div style={{fontSize: 17, fontWeight: 500, color: "var(--text)", lineHeight: 1.5, maxWidth: "60ch"}}>
+              RMIT Compass is the first Australian MBA platform to publish internship outcome data by visa status publicly.
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function PayDonut() {
+      const paid = D4.scorecard.paid, unpaid = D4.scorecard.unpaid;
+      const R = 92, stroke = 22, C = 2 * Math.PI * R;
+      const paidDash = (paid / 100) * C;
+      const [draw, setDraw] = useState(false);
+      useEffect(() => { const t = setTimeout(() => setDraw(true), 80); return () => clearTimeout(t); }, []);
+      return (
+        <div style={{position: "relative", width: 240, height: 240, display: "grid", placeItems: "center"}}>
+          <svg width="240" height="240" viewBox="0 0 240 240" style={{transform: "rotate(-90deg)"}}>
+            <circle cx="120" cy="120" r={R} stroke="var(--line-2)" strokeWidth={stroke} fill="none"/>
+            <circle cx="120" cy="120" r={R} stroke="var(--red)" strokeWidth={stroke} fill="none"
+              strokeDasharray={`${draw ? paidDash : 0} ${C}`} strokeLinecap="butt"
+              style={{transition: "stroke-dasharray 1.3s cubic-bezier(.2,.8,.2,1)"}}/>
+          </svg>
+          <div style={{position: "absolute", inset: 0, display: "grid", placeItems: "center", textAlign: "center"}}>
+            <div>
+              <div style={{fontSize: 32, fontWeight: 700, color: "var(--text)", lineHeight: 1}} className="tnum"><Counter to={unpaid} suffix="%"/></div>
+              <div style={{fontSize: 12, color: "var(--text-2)", marginTop: 6, fontWeight: 500}}>unpaid</div>
+            </div>
+          </div>
+          <div style={{position: "absolute", bottom: -56, left: "50%", transform: "translateX(-50%)", display: "flex", gap: 24, fontSize: 12, color: "var(--text-2)", whiteSpace: "nowrap"}}>
+            <span style={{display: "inline-flex", alignItems: "center", gap: 8}}><span style={{width: 10, height: 10, background: "var(--red)", borderRadius: 2}}/>Paid · {paid}%</span>
+            <span style={{display: "inline-flex", alignItems: "center", gap: 8}}><span style={{width: 10, height: 10, background: "var(--line-2)", borderRadius: 2}}/>Unpaid · {unpaid}%</span>
+          </div>
+        </div>
+      );
+    }
+
+    window.ScreenScorecard = ScreenScorecard;
+  </script>
+
+  <!-- ============================================================
+       SCREEN 6: EMPLOYER REGISTRY
+       ============================================================ -->
+  <script type="text/babel">
+    const D5 = window.COMPASS;
+
+    function ScreenRegistry() {
+      const employers = D5.employers.slice(0, 3);
+      return (
+        <div className="page fade-in">
+          <div className="page-head">
+            <h1 className="page-title">Employers committed to international hiring.</h1>
+            <div className="page-sub">All employers here have signed RMIT's international hiring commitment. Verified each semester.</div>
+          </div>
+          <div className="search-box" style={{marginBottom: 32}}>
+            <ICN.search/>
+            <input className="input" placeholder="Search by company or industry."/>
+          </div>
+          <div style={{display: "flex", flexDirection: "column", gap: 16, marginBottom: 72}}>
+            {employers.map(e => <EmployerCard key={e.name} e={e}/>)}
+          </div>
+          <section>
+            <h2 style={{fontSize: 14, fontWeight: 600, margin: "0 0 24px"}}>Anonymous graduate salary data</h2>
+            <div className="card" style={{padding: 36}}>
+              <div style={{display: "flex", flexDirection: "column", gap: 28}}>
+                {D5.salaryIntel.map(s => <SalaryRow key={s.label} s={s}/>)}
+              </div>
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    function EmployerCard({ e }) {
+      return (
+        <div className="card" style={{padding: 28, display: "grid", gridTemplateColumns: "1.6fr 1fr 1fr 1fr auto", gap: 24, alignItems: "center"}}>
+          <div>
+            <div style={{fontSize: 16, fontWeight: 600, marginBottom: 6}}>{e.name}</div>
+            <div style={{fontSize: 13, color: "var(--text-2)", marginBottom: 12}}>{e.industry}</div>
+            <span className="gold-pill">Gold Commitment</span>
+          </div>
+          <div>
+            <div style={{fontSize: 11, color: "var(--text-3)", letterSpacing: ".08em", textTransform: "uppercase", marginBottom: 6}}>Intl. hire rate</div>
+            <div style={{fontSize: 28, fontWeight: 700, color: "var(--text)", letterSpacing: "-0.02em"}}><Counter to={e.intlHireRate} suffix="%"/></div>
+          </div>
+          <div>
+            <div style={{fontSize: 11, color: "var(--text-3)", letterSpacing: ".08em", textTransform: "uppercase", marginBottom: 6}}>Written feedback</div>
+            <div style={{fontSize: 14, fontWeight: 600, color: e.feedback === "Guaranteed" ? "var(--green)" : e.feedback === "On Request" ? "var(--amber)" : "var(--red)"}}>{e.feedback}</div>
+          </div>
+          <div>
+            <div style={{fontSize: 11, color: "var(--text-3)", letterSpacing: ".08em", textTransform: "uppercase", marginBottom: 6}}>RMIT hires '25</div>
+            <div style={{fontSize: 28, fontWeight: 700, color: "var(--text)", letterSpacing: "-0.02em"}}><Counter to={e.hires2025}/></div>
+          </div>
+          <button className="btn btn-primary">Apply <ICN.arrow/></button>
+        </div>
+      );
+    }
+
+    function SalaryRow({ s }) {
+      const max = 120000, pct = (s.median / max) * 100;
+      const [draw, setDraw] = useState(false);
+      useEffect(() => { const t = setTimeout(() => setDraw(true), 80); return () => clearTimeout(t); }, []);
+      const labelMap = {
+        "Supply chain · 482 sponsorship": "Supply Chain · 482 visa",
+        "Finance · Permanent Residency":  "Finance · PR holder",
+        "Consulting · Student visa 500":  "Consulting · Student visa",
+      };
+      return (
+        <div style={{display: "grid", gridTemplateColumns: "220px 1fr 120px", gap: 20, alignItems: "center"}}>
+          <div style={{fontSize: 13, color: "var(--text-2)"}}>{labelMap[s.label] || s.label}</div>
+          <div style={{height: 6, background: "var(--line)", borderRadius: 999, overflow: "hidden"}}>
+            <div style={{height: "100%", width: draw ? `${pct}%` : "0%", background: "var(--red)", transition: "width 1s cubic-bezier(.2,.8,.2,1)"}}/>
+          </div>
+          <div style={{textAlign: "right", fontSize: 15, fontWeight: 700, color: "var(--text)"}}>AUD ${(s.median / 1000).toFixed(0)},000</div>
+        </div>
+      );
+    }
+
+    window.ScreenRegistry = ScreenRegistry;
+  </script>
+
+  <!-- ============================================================
+       APP ROOT
+       ============================================================ -->
+  <script type="text/babel">
+    function App() {
+      const [route, setRoute] = useState("pathway");
+      const [fadeKey, setFadeKey] = useState(0);
+
+      const go = (r) => {
+        if (r === route) return;
+        setRoute(r);
+        setFadeKey(k => k + 1);
+        window.scrollTo({ top: 0, behavior: "instant" });
+      };
+
+      let screen;
+      if      (route === "pathway")   screen = <ScreenPathway onRoute={go}/>;
+      else if (route === "progress")  screen = <ScreenProgress/>;
+      else if (route === "course")    screen = <ScreenCourse/>;
+      else if (route === "alumni")    screen = <ScreenAlumni/>;
+      else if (route === "scorecard") screen = <ScreenScorecard/>;
+      else if (route === "registry")  screen = <ScreenRegistry/>;
+
+      return (
+        <>
+          <TopNav route={route} onRoute={go} student={window.COMPASS.student}/>
+          <div key={fadeKey}>{screen}</div>
+        </>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+  </script>
+
+</body>
+</html>
